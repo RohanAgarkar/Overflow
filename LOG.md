@@ -1,0 +1,19 @@
+- Recon: GGUF gemma4 26B-A4B Q8_0 (file_type 7), 26.9GB file > 24GB RAM; 128 experts/8 active; numpy bw 111 GB/s; active ~4.3GB/tok -> ceiling ~26 tok/s (if resident), but model can't fully fit RAM -> paging expected
+- Backend llama-server (brew) -ngl 99 -fa on -c 4096: Metal kIOGPUCommandBufferCallbackErrorOutOfMemory (model > GPU wired limit).
+- ncmoe10: still GPU OOM. ncmoe18 -c4096: 4.66/3.56/3.97 tg, swap +7.9GB. ncmoe14 -c2048 KV q8: 4.67/4.69/4.37 tg, RSS 14.4GB, swap +6.6GB. Kept ncmoe14. Root cause: 26.9GB Q8_0 > 24GB RAM -> SSD paging; target 18-20 not reachable without smaller quant (e.g. Q4_K_M ~16GB) - not swapped per rules.
+- Built server.py (aiohttp proxy+SSE), static/index.html (shows reasoning_content too), run.sh/stop.sh. Tests: /v1/models ok, / 200, stream ok, Authorization ignored. Coherent: reasoning (150 km correct), code (linked list), FR/ES/DE translation. 5.0-5.9 tok/s via API. Gemma4 thinks first: use max_tokens>=600.
+- Packaged. Target not met: 4.4-5.9 tok/s (model > RAM).
+- User rejected 5.9 tok/s. Decision: requantize local Q8_0 -> Q4_K_M with llama-quantize --allow-requantize (no download; ~15GB fits GPU). Hot-expert caching idea: llama.cpp has no per-expert placement; fitting the whole model in RAM is the real equivalent.
+- User: no quantization, must stay Q8_0. Aborted requantize.
+- Root cause of swap: CPU weight repacking made anonymous copies of expert weights. --no-repack: ncmoe14 7.1-8.5 tok/s, swap flat.
+- ncmoe8 -nr: GPU OOM. ncmoe12 -nr: 4-10.9 (unstable).
+- -cmoe -nr (all experts on CPU, mmap'd; OS page cache keeps hot experts resident, cold ones paged): 12.4/17.0/15.4 t4; 14.2/16.1/17.8 t8 (KEPT); 14.1/15.2/16.6 t10. Swap no growth, RSS ~17.4GB.
+- run.sh now: -cmoe -nr -t 8 + warmup request.
+- Added README section 'Models that run without modifications' with HF repo ids (verified 200 via HF API; only bundled model tested).
+- README model list narrowed to >24GB models (sizes estimated; not downloaded).
+- UI restyled to Claude-like look (warm off-white/terracotta, centered column, rounded input). History now stores only answer text, not reasoning.
+- Thinking now a collapsible <details> block ('Thinking…' → 'Thought for Ns'), answer separate; history stores answer only.
+- Per-request reasoning control verified on llama-server: thinking_budget_tokens caps thinking (128 -> rc 539 chars, 198 total toks); chat_template_kwargs.enable_thinking=false disables. UI: 'Reasoning amount' select (Off/128/512/2048/Unlimited) sent per request.
+- Fix: render() kept the thinking <details> open state from being reset each streamed token (was forced open, could not close).
+- Added code-block Copy button and HTML/SVG Preview (sandboxed iframe srcdoc, allow-scripts only).
+- UI rewritten: plain Claude-like chat (code preview/copy reverted), canvas side panel via open_canvas tool (OpenAI tools; sandbox allow-scripts), auto-continue on finish_reason=length (max 8).

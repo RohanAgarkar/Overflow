@@ -1,0 +1,17 @@
+# Model weights (multi-GB, download separately)
+models/
+
+# Runtime state and logs created by run.sh
+.tmp/
+.cache/
+.home/
+*.pid
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
